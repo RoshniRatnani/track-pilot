@@ -1,0 +1,216 @@
+/**
+ * TCP Server
+ *
+ * Listens for Concox GPS device connections.
+ * Handles streaming data, frame extraction, packet parsing, ACK sending,
+ * and dispatching to application logic.
+ */
+
+const net = require('net');
+const { v4: uuidv4 } = require('uuid');
+const { extractFrames, parseFrame } = require('../protocol/parser');
+const loginPacket = require('../protocol/packets/login');
+const heartbeatPacket = require('../protocol/packets/heartbeat');
+const sessionManager = require('./session-manager');
+const deviceService = require('../services/device');
+const { evaluateDeviceState } = require('../services/vehicle-state');
+const logger = require('../config/logger');
+const config = require('../config');
+
+let ioInstance = null;
+
+function setIO(io) {
+  ioInstance = io;
+}
+
+function emit(event, data) {
+  if (ioInstance) ioInstance.emit(event, data);
+}
+
+function createTCPServer() {
+  const server = net.createServer((socket) => {
+    const socketId = uuidv4();
+    const remoteAddr = `${socket.remoteAddress}:${socket.remotePort}`;
+    sessionManager.createSession(socketId, remoteAddr);
+
+    let buffer = Buffer.alloc(0);
+
+    logger.info(`Device connected: ${remoteAddr} [${socketId}]`);
+
+    socket.on('data', async (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+
+      const { frames, remaining } = extractFrames(buffer);
+      buffer = remaining;
+
+      for (const frame of frames) {
+        const packet = parseFrame(frame);
+        await handlePacket(socket, socketId, frame, packet);
+      }
+    });
+
+    socket.on('close', async () => {
+      const session = sessionManager.removeSession(socketId);
+      if (session?.imei) {
+        try {
+          await deviceService.setDeviceOnline(session.imei, false);
+        } catch (err) {
+          logger.error(`DB error on disconnect for ${session.imei}: ${err.message}`);
+        }
+        emit('device-offline', { imei: session.imei, timestamp: new Date() });
+        logger.info(`Device offline: IMEI ${session.imei}`);
+      }
+    });
+
+    socket.on('error', (err) => {
+      logger.error(`Socket error [${socketId}]: ${err.message}`);
+    });
+
+    socket.on('timeout', () => {
+      logger.warn(`Socket timeout [${socketId}]`);
+      socket.destroy();
+    });
+
+    // 5-minute read timeout
+    socket.setTimeout(5 * 60 * 1000);
+  });
+
+  server.on('error', (err) => {
+    logger.error(`TCP server error: ${err.message}`);
+  });
+
+  return server;
+}
+
+async function handlePacket(socket, socketId, frame, packet) {
+  const session = sessionManager.getSessionBySocketId(socketId);
+  if (!session) return;
+
+  // Always log packet to DB (non-blocking)
+  deviceService
+    .logPacket(session.imei, packet.type, frame.rawHex, packet)
+    .catch(err => logger.error(`Packet log error: ${err.message}`));
+
+  switch (packet.type) {
+    case 'login':
+      await handleLogin(socket, socketId, session, frame, packet);
+      break;
+    case 'heartbeat':
+      await handleHeartbeat(socket, socketId, session, frame, packet);
+      break;
+    case 'gps_location':
+      await handleGPS(socketId, session, frame, packet);
+      break;
+    default:
+      logger.debug(`Unhandled packet type: ${packet.type} (0x${packet.protocolNumber?.toString(16)})`);
+  }
+}
+
+async function handleLogin(socket, socketId, session, frame, packet) {
+  const { imei, modelCode } = packet;
+  logger.info(`Login: IMEI=${imei}, serial=${packet.serialNumber}`);
+
+  sessionManager.identifySession(socketId, imei, modelCode);
+
+  try {
+    await deviceService.upsertDevice(imei, {
+      online: true,
+      lastSeen: new Date(),
+      modelCode,
+      status: 'unknown',
+    });
+    emit('device-online', { imei, timestamp: new Date() });
+  } catch (err) {
+    logger.error(`DB error on login for ${imei}: ${err.message}`);
+  }
+
+  // Send ACK
+  const ack = loginPacket.buildAck(packet.serialNumber);
+  socket.write(ack);
+  logger.debug(`Login ACK sent to ${imei}`);
+}
+
+async function handleHeartbeat(socket, socketId, session, frame, packet) {
+  sessionManager.updateHeartbeat(socketId);
+  const imei = session.imei;
+  logger.debug(`Heartbeat from ${imei || socketId}`);
+
+  if (imei) {
+    try {
+      await deviceService.setDeviceOnline(imei, true);
+    } catch (err) {
+      logger.error(`DB error on heartbeat for ${imei}: ${err.message}`);
+    }
+  }
+
+  const ack = heartbeatPacket.buildAck(packet.serialNumber);
+  socket.write(ack);
+}
+
+async function handleGPS(socketId, session, frame, packet) {
+  const imei = session.imei;
+  if (!imei) {
+    logger.warn(`GPS packet from unidentified device ${socketId}`);
+    return;
+  }
+
+  logger.info(`GPS: IMEI=${imei} lat=${packet.latitude.toFixed(6)} lon=${packet.longitude.toFixed(6)} speed=${packet.speed}`);
+
+  sessionManager.updateGPS(socketId, packet.speed);
+
+  // Determine vehicle state
+  const updatedSession = sessionManager.getSessionBySocketId(socketId);
+  const state = evaluateDeviceState(updatedSession, packet.speed);
+
+  const deviceUpdate = {
+    online: true,
+    latitude: packet.latitude,
+    longitude: packet.longitude,
+    speed: packet.speed,
+    course: packet.course,
+    satellites: packet.satellites,
+    status: state,
+    lastSeen: packet.timestamp,
+  };
+
+  try {
+    await deviceService.upsertDevice(imei, deviceUpdate);
+    await deviceService.logGPS(imei, {
+      timestamp: packet.timestamp,
+      latitude: packet.latitude,
+      longitude: packet.longitude,
+      speed: packet.speed,
+      course: packet.course,
+      satellites: packet.satellites,
+      mileage: packet.mileage,
+      accHigh: packet.accHigh,
+      isPositioned: packet.isPositioned,
+      rawPacket: frame.rawHex,
+    });
+  } catch (err) {
+    logger.error(`DB error on GPS for ${imei}: ${err.message}`);
+  }
+
+  // Emit real-time update
+  emit('gps-update', {
+    imei,
+    timestamp: packet.timestamp,
+    latitude: packet.latitude,
+    longitude: packet.longitude,
+    speed: packet.speed,
+    course: packet.course,
+    satellites: packet.satellites,
+    status: state,
+  });
+}
+
+function startTCPServer() {
+  const server = createTCPServer();
+  const { port } = config.tcp;
+  server.listen(port, () => {
+    logger.info(`TCP server listening on port ${port}`);
+  });
+  return server;
+}
+
+module.exports = { startTCPServer, setIO, createTCPServer };

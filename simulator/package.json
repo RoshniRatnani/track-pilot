@@ -1,0 +1,15 @@
+{
+  "name": "trackpilot-simulator",
+  "version": "1.0.0",
+  "description": "GPS device simulator for TrackPilot - simulates Concox V5 protocol",
+  "main": "src/simulator.js",
+  "scripts": {
+    "start": "node src/simulator.js",
+    "demo": "node src/simulator.js --scenario demo",
+    "moving": "node src/simulator.js --scenario moving",
+    "idle": "node src/simulator.js --scenario idle"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5"
+  }
+}
