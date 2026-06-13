@@ -16,11 +16,12 @@ async function upsertDevice(imei, fields = {}) {
     status,
     modelCode,
     lastSeen,
+    accOn,
   } = fields;
 
   const res = await db.query(
-    `INSERT INTO devices (imei, online, latitude, longitude, speed, course, satellites, status, model_code, last_seen)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    `INSERT INTO devices (imei, online, latitude, longitude, speed, course, satellites, status, model_code, last_seen, acc_on)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      ON CONFLICT (imei) DO UPDATE SET
        online      = COALESCE($2, devices.online),
        latitude    = COALESCE($3, devices.latitude),
@@ -31,6 +32,7 @@ async function upsertDevice(imei, fields = {}) {
        status      = COALESCE($8, devices.status),
        model_code  = COALESCE($9, devices.model_code),
        last_seen   = COALESCE($10, devices.last_seen),
+       acc_on      = COALESCE($11, devices.acc_on),
        updated_at  = NOW()
      RETURNING *`,
     [
@@ -44,6 +46,7 @@ async function upsertDevice(imei, fields = {}) {
       status ?? null,
       modelCode ?? null,
       lastSeen ? new Date(lastSeen) : null,
+      accOn ?? null,
     ]
   );
   return res.rows[0];

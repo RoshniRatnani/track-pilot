@@ -68,6 +68,23 @@ export function DeviceCard({ device, selected, onClick }: Props) {
         </div>
       </div>
 
+      {/* Engine status */}
+      <div style={{ marginBottom: '10px' }}>
+        <span style={{
+          display: 'inline-flex', alignItems: 'center', gap: '5px',
+          padding: '3px 10px', borderRadius: '999px', fontSize: '12px', fontWeight: 700,
+          background: device.acc_on ? '#dcfce7' : '#f3f4f6',
+          color: device.acc_on ? '#15803d' : '#6b7280',
+        }}>
+          <span style={{
+            width: 7, height: 7, borderRadius: '50%',
+            background: device.acc_on ? '#22c55e' : '#9ca3af',
+            display: 'inline-block',
+          }} />
+          Engine {device.acc_on === null ? 'Unknown' : device.acc_on ? 'ON' : 'OFF'}
+        </span>
+      </div>
+
       {/* GPS Data Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 12px' }}>
         <Stat label="Speed" value={device.speed != null ? `${device.speed} km/h` : '—'} />

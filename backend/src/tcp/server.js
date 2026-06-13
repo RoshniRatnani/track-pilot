@@ -38,6 +38,7 @@ function createTCPServer() {
     logger.info(`Device connected: ${remoteAddr} [${socketId}]`);
 
     socket.on('data', async (chunk) => {
+      logger.info(`[RAW] ${remoteAddr} → hex: ${chunk.toString('hex')}`);
       buffer = Buffer.concat([buffer, chunk]);
 
       const { frames, remaining } = extractFrames(buffer);
@@ -133,11 +134,13 @@ async function handleLogin(socket, socketId, session, frame, packet) {
 async function handleHeartbeat(socket, socketId, session, frame, packet) {
   sessionManager.updateHeartbeat(socketId);
   const imei = session.imei;
-  logger.debug(`Heartbeat from ${imei || socketId}`);
+  const accOn = packet.terminalInfo?.accHigh ?? false;
+  logger.debug(`Heartbeat from ${imei || socketId} ACC=${accOn ? 'ON' : 'OFF'}`);
 
   if (imei) {
     try {
-      await deviceService.setDeviceOnline(imei, true);
+      await deviceService.upsertDevice(imei, { online: true, lastSeen: new Date(), accOn });
+      emit('device-acc', { imei, accOn, timestamp: new Date() });
     } catch (err) {
       logger.error(`DB error on heartbeat for ${imei}: ${err.message}`);
     }
@@ -171,6 +174,7 @@ async function handleGPS(socketId, session, frame, packet) {
     satellites: packet.satellites,
     status: state,
     lastSeen: packet.timestamp,
+    accOn: packet.accHigh,
   };
 
   try {
@@ -201,6 +205,7 @@ async function handleGPS(socketId, session, frame, packet) {
     course: packet.course,
     satellites: packet.satellites,
     status: state,
+    accOn: packet.accHigh,
   });
 }
 

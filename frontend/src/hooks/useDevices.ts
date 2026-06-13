@@ -54,9 +54,14 @@ export function useDevices() {
             status: update.status,
             last_seen: update.timestamp,
             online: true,
+            acc_on: update.accOn,
           },
         };
       });
+    });
+
+    socket.on('device-acc', ({ imei, accOn }: { imei: string; accOn: boolean }) => {
+      updateDevice({ imei, acc_on: accOn });
     });
 
     socket.on('device-online', ({ imei }: { imei: string }) => {
@@ -74,6 +79,7 @@ export function useDevices() {
       socket.off('gps-update');
       socket.off('device-online');
       socket.off('device-offline');
+      socket.off('device-acc');
     };
   }, [updateDevice]);
 

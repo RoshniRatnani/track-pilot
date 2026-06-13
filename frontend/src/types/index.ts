@@ -11,6 +11,7 @@ export interface Device {
   course: number | null;
   satellites: number | null;
   status: VehicleStatus;
+  acc_on: boolean | null;
   model_code: number | null;
   created_at: string;
   updated_at: string;
@@ -25,6 +26,7 @@ export interface GPSUpdate {
   course: number;
   satellites: number;
   status: VehicleStatus;
+  accOn: boolean;
 }
 
 export interface HistoryPoint {
