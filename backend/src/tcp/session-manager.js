@@ -21,7 +21,6 @@ function createSession(socketId, remoteAddress) {
     connectedAt: new Date(),
     lastHeartbeatAt: null,
     lastGPSAt: null,
-    lastMovingAt: null,
     serialCounter: 0,
     status: 'unknown',
     online: true,
@@ -62,11 +61,11 @@ function updateHeartbeat(socketId) {
   if (session) session.lastHeartbeatAt = new Date();
 }
 
-function updateGPS(socketId, speed) {
+function updateGPS(socketId, stateResult) {
   const session = sessionsBySocketId.get(socketId);
   if (!session) return;
   session.lastGPSAt = new Date();
-  if (speed > 0) session.lastMovingAt = new Date();
+  session.status    = stateResult.status;
 }
 
 function removeSession(socketId) {

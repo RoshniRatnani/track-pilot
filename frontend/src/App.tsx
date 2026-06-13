@@ -1,10 +1,31 @@
-import { useState } from 'react';
+import { useState, Component, type ReactNode } from 'react';
 import { useDevices } from './hooks/useDevices';
 import { MapView } from './components/MapView';
 import { DeviceCard } from './components/DeviceCard';
 import { StatusBar } from './components/StatusBar';
 
-export default function App() {
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  render() {
+    if (this.state.error) {
+      return (
+        <div style={{ padding: 32, fontFamily: 'monospace', color: '#991b1b', background: '#fef2f2', height: '100vh' }}>
+          <strong>Something crashed.</strong>
+          <pre style={{ marginTop: 12, fontSize: 12, whiteSpace: 'pre-wrap' }}>
+            {(this.state.error as Error).message}
+          </pre>
+          <button onClick={() => window.location.reload()} style={{ marginTop: 16, padding: '8px 16px', cursor: 'pointer' }}>
+            Reload
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function Dashboard() {
   const { devices, connected, loading } = useDevices();
   const [selectedIMEI, setSelectedIMEI] = useState<string | null>(null);
 
@@ -118,5 +139,13 @@ export default function App() {
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
       `}</style>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <Dashboard />
+    </ErrorBoundary>
   );
 }

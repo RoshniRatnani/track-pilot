@@ -6,6 +6,7 @@ const config = require('./config');
 const logger = require('./config/logger');
 const { initSocketIO } = require('./realtime/socket');
 const { startTCPServer, setIO } = require('./tcp/server');
+const { startIdleChecker } = require('./services/idle-checker');
 const deviceRoutes = require('./api/routes/devices');
 const healthRoutes = require('./api/routes/health');
 
@@ -36,6 +37,7 @@ async function bootstrap() {
   // Socket.IO
   const io = initSocketIO(httpServer);
   setIO(io);
+  startIdleChecker(io);
 
   httpServer.listen(config.http.port, () => {
     logger.info(`HTTP/Socket.IO server listening on port ${config.http.port}`);

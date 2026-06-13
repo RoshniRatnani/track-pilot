@@ -13,7 +13,7 @@ const loginPacket = require('../protocol/packets/login');
 const heartbeatPacket = require('../protocol/packets/heartbeat');
 const sessionManager = require('./session-manager');
 const deviceService = require('../services/device');
-const { evaluateDeviceState } = require('../services/vehicle-state');
+const { updateStatus } = require('../services/vehicle-state');
 const logger = require('../config/logger');
 const config = require('../config');
 
@@ -135,12 +135,29 @@ async function handleHeartbeat(socket, socketId, session, frame, packet) {
   sessionManager.updateHeartbeat(socketId);
   const imei = session.imei;
   const accOn = packet.terminalInfo?.accHigh ?? false;
-  logger.debug(`Heartbeat from ${imei || socketId} ACC=${accOn ? 'ON' : 'OFF'}`);
+  logger.info(`Heartbeat from ${imei || socketId} ACC=${accOn ? 'ON' : 'OFF'}`);
 
   if (imei) {
     try {
-      await deviceService.upsertDevice(imei, { online: true, lastSeen: new Date(), accOn });
-      emit('device-acc', { imei, accOn, timestamp: new Date() });
+      const prevDevice = await deviceService.getDevice(imei);
+      const prevAcc = prevDevice?.acc_on ?? null;
+
+      await deviceService.upsertDevice(imei, {
+        online: true,
+        lastSeen: new Date(),
+        accOn,
+        status: accOn === false ? 'parked' : accOn === true ? 'idle' : undefined,
+      });
+
+      emit('device-acc', { imei, accOn, timestamp: new Date().toISOString() });
+
+      // Detect ACC transition and log engine event
+      if (prevAcc !== accOn) {
+        const event = accOn ? 'on' : 'off';
+        logger.info(`Engine ${event.toUpperCase()} detected for IMEI ${imei}`);
+        const engineEvent = await deviceService.logEngineEvent(imei, event);
+        emit('engine-event', { ...engineEvent, timestamp: new Date() });
+      }
     } catch (err) {
       logger.error(`DB error on heartbeat for ${imei}: ${err.message}`);
     }
@@ -157,14 +174,27 @@ async function handleGPS(socketId, session, frame, packet) {
     return;
   }
 
-  logger.info(`GPS: IMEI=${imei} lat=${packet.latitude.toFixed(6)} lon=${packet.longitude.toFixed(6)} speed=${packet.speed}`);
+  const currentSession = sessionManager.getSessionBySocketId(socketId);
 
-  sessionManager.updateGPS(socketId, packet.speed);
+  // Position-based state detection
+  const stateResult = updateStatus(currentSession, {
+    lat:        packet.latitude,
+    lng:        packet.longitude,
+    acc:        packet.accHigh ? 1 : 0,
+    speed:      packet.speed,
+    uploadMode: packet.uploadMode,
+    reupload:   packet.reupload,
+  });
 
-  // Determine vehicle state
-  const updatedSession = sessionManager.getSessionBySocketId(socketId);
-  const state = evaluateDeviceState(updatedSession, packet.speed);
+  sessionManager.updateGPS(socketId, stateResult);
+  const state = stateResult.status;
 
+  logger.info(`GPS: IMEI=${imei} speed=${packet.speed} mode=0x${(packet.uploadMode ?? 0).toString(16).padStart(2,'0')} acc=${packet.accHigh ? 'ON' : 'OFF'} reupload=${packet.reupload} → ${state}`);
+
+  // Skip emitting update for buffered/re-upload packets
+  if (packet.reupload) return;
+
+  const now = new Date();
   const deviceUpdate = {
     online: true,
     latitude: packet.latitude,
@@ -173,8 +203,9 @@ async function handleGPS(socketId, session, frame, packet) {
     course: packet.course,
     satellites: packet.satellites,
     status: state,
-    lastSeen: packet.timestamp,
+    lastSeen: now,      // server receive time, not device GPS clock
     accOn: packet.accHigh,
+    lastGpsAt: now,
   };
 
   try {
@@ -198,7 +229,7 @@ async function handleGPS(socketId, session, frame, packet) {
   // Emit real-time update
   emit('gps-update', {
     imei,
-    timestamp: packet.timestamp,
+    timestamp: now,
     latitude: packet.latitude,
     longitude: packet.longitude,
     speed: packet.speed,

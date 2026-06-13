@@ -27,7 +27,7 @@ export function useGoogleMap(containerRef: React.RefObject<HTMLDivElement>) {
     loadGoogleMaps().then(() => {
       if (!containerRef.current || mapRef.current) return;
       mapRef.current = new google.maps.Map(containerRef.current, {
-        center: { lat: 20.5937, lng: 78.9629 }, // India center
+        center: { lat: 20.5937, lng: 78.9629 },
         zoom: 5,
         mapTypeId: 'roadmap',
         mapTypeControl: true,
@@ -44,5 +44,6 @@ export function useGoogleMap(containerRef: React.RefObject<HTMLDivElement>) {
     });
   }, [containerRef]);
 
-  return { map: mapRef.current, ready };
+  // Expose the ref so callers can always access the latest map instance
+  return { mapRef, ready };
 }

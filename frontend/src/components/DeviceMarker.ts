@@ -81,7 +81,8 @@ export class DeviceMarker {
     const lastSeen = device.last_seen
       ? new Date(device.last_seen).toLocaleString()
       : 'Never';
-    const statusLabel = device.status.charAt(0).toUpperCase() + device.status.slice(1);
+    const s = device.status || 'unknown';
+    const statusLabel = s.charAt(0).toUpperCase() + s.slice(1);
     const color = STATUS_COLORS[device.status] || STATUS_COLORS.unknown;
 
     return `
@@ -110,7 +111,7 @@ export class DeviceMarker {
   panTo() {
     if (this.marker.getPosition()) {
       this.map.panTo(this.marker.getPosition()!);
-      this.map.setZoom(15);
+      this.map.setZoom(18);
     }
   }
 

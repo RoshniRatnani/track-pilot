@@ -38,30 +38,36 @@ export function useDevices() {
       setLoading(false);
     });
 
-    socket.on('gps-update', (update: GPSUpdate) => {
+    socket.on('gps-update', (update: Partial<GPSUpdate> & { imei: string }) => {
       setDevices(prev => {
         const existing = prev[update.imei];
         if (!existing) return prev;
-        return {
-          ...prev,
-          [update.imei]: {
-            ...existing,
-            latitude: update.latitude,
-            longitude: update.longitude,
-            speed: update.speed,
-            course: update.course,
-            satellites: update.satellites,
-            status: update.status,
-            last_seen: update.timestamp,
-            online: true,
-            acc_on: update.accOn,
-          },
+        // Only overwrite fields that are actually present in the update
+        const patch: Partial<Device> = {
+          status: update.status ?? existing.status,
+          last_seen: (update.timestamp as string | null) ?? existing.last_seen,
+          online: true,
+          acc_on: update.accOn ?? existing.acc_on,
         };
+        if (update.latitude  != null) patch.latitude   = update.latitude;
+        if (update.longitude != null) patch.longitude  = update.longitude;
+        if (update.speed     != null) patch.speed      = update.speed;
+        if (update.course    != null) patch.course     = update.course;
+        if (update.satellites != null) patch.satellites = update.satellites;
+        return { ...prev, [update.imei]: { ...existing, ...patch } };
       });
     });
 
-    socket.on('device-acc', ({ imei, accOn }: { imei: string; accOn: boolean }) => {
-      updateDevice({ imei, acc_on: accOn });
+    socket.on('device-acc', ({ imei, accOn, timestamp }: { imei: string; accOn: boolean; timestamp?: string }) => {
+      // Never set status to undefined — only force parked when engine turns OFF
+      const patch: Partial<Device> & { imei: string } = { imei, acc_on: accOn };
+      if (!accOn) patch.status = 'parked';
+      if (timestamp) patch.last_seen = timestamp;
+      updateDevice(patch);
+    });
+
+    socket.on('engine-event', ({ imei, event }: { imei: string; event: string }) => {
+      updateDevice({ imei, acc_on: event === 'on', status: event === 'on' ? 'idle' : 'parked' });
     });
 
     socket.on('device-online', ({ imei }: { imei: string }) => {
@@ -80,6 +86,7 @@ export function useDevices() {
       socket.off('device-online');
       socket.off('device-offline');
       socket.off('device-acc');
+      socket.off('engine-event');
     };
   }, [updateDevice]);
 

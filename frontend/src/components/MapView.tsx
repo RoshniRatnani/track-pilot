@@ -10,11 +10,15 @@ interface Props {
 
 export function MapView({ devices, selectedIMEI }: Props) {
   const containerRef = useRef<HTMLDivElement>(null!);
-  const { map, ready } = useGoogleMap(containerRef);
+  const { mapRef, ready } = useGoogleMap(containerRef);
   const markersRef = useRef<Map<string, DeviceMarker>>(new Map());
+  // Keep a ref to latest devices so zoom effect doesn't need devices as a dep
+  const devicesRef = useRef(devices);
+  devicesRef.current = devices;
 
   const getOrCreateMarker = useCallback(
     (device: Device) => {
+      const map = mapRef.current;
       if (!map) return null;
       const existing = markersRef.current.get(device.imei);
       if (existing) return existing;
@@ -23,12 +27,12 @@ export function MapView({ devices, selectedIMEI }: Props) {
       markersRef.current.set(device.imei, m);
       return m;
     },
-    [map]
+    [mapRef]
   );
 
   // Update/create markers when devices change
   useEffect(() => {
-    if (!ready || !map) return;
+    if (!ready || !mapRef.current) return;
 
     const seen = new Set<string>();
     for (const device of devices) {
@@ -37,21 +41,25 @@ export function MapView({ devices, selectedIMEI }: Props) {
       if (marker) marker.update(device);
     }
 
-    // Remove markers for devices no longer in list
     for (const [imei, marker] of markersRef.current) {
       if (!seen.has(imei)) {
         marker.remove();
         markersRef.current.delete(imei);
       }
     }
-  }, [devices, ready, map, getOrCreateMarker]);
+  }, [devices, ready, mapRef, getOrCreateMarker]);
 
-  // Pan to selected device
+  // Zoom + center when a device is selected.
+  // setZoom FIRST then setCenter — both are synchronous.
+  // Uses devicesRef so this only fires on selectedIMEI change, not every GPS update.
   useEffect(() => {
-    if (!selectedIMEI || !ready) return;
-    const marker = markersRef.current.get(selectedIMEI);
-    if (marker) marker.panTo();
-  }, [selectedIMEI, ready]);
+    if (!selectedIMEI || !ready || !mapRef.current) return;
+    const device = devicesRef.current.find(d => d.imei === selectedIMEI);
+    if (device?.latitude != null && device?.longitude != null) {
+      mapRef.current.setZoom(18);
+      mapRef.current.setCenter({ lat: device.latitude, lng: device.longitude });
+    }
+  }, [selectedIMEI, ready, mapRef]);
 
   return (
     <div
