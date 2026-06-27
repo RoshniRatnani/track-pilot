@@ -18,6 +18,32 @@ router.get('/', async (req, res, next) => {
   }
 });
 
+// GET /api/devices/pending  — must be before /:imei
+router.get('/pending', async (req, res, next) => {
+  try {
+    const devices = await deviceService.getPendingDevices();
+    const connectedIMEIs = new Set(sessionManager.getConnectedIMEIs());
+    const result = devices.map(d => ({
+      ...d,
+      online: connectedIMEIs.has(d.imei) || d.online,
+    }));
+    res.json({ success: true, data: result, count: result.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/devices/:imei/approve
+router.post('/:imei/approve', async (req, res, next) => {
+  try {
+    const device = await deviceService.approveDevice(req.params.imei);
+    if (!device) return res.status(404).json({ success: false, error: 'Device not found' });
+    res.json({ success: true, data: device });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/devices/:imei
 router.get('/:imei', async (req, res, next) => {
   try {

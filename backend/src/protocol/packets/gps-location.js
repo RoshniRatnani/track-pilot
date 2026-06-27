@@ -79,8 +79,15 @@ function parse(payload) {
   const mcc = payload.readUInt16BE(offset); offset += 2;
   const mnc = payload[offset++];
   const lac = payload.readUInt16BE(offset); offset += 2;
-  const cellId = (payload[offset] << 16) | (payload[offset + 1] << 8) | payload[offset + 2];
-  offset += 3;
+
+  // JC261/JC400 (JIMI IoT newer devices) use 4-byte Cell ID.
+  // Standard GT06/Concox V5 use 3-byte Cell ID.
+  // Detect by total payload length: >= 34 bytes → 4-byte Cell ID variant.
+  const fourByteCellId = payload.length >= 34;
+  const cellId = fourByteCellId
+    ? payload.readUInt32BE(offset)
+    : (payload[offset] << 16) | (payload[offset + 1] << 8) | payload[offset + 2];
+  offset += fourByteCellId ? 4 : 3;
 
   const acc = payload[offset++]; // 0 = low, 1 = high
   const uploadMode = payload[offset++];
@@ -92,6 +99,9 @@ function parse(payload) {
     mileage = payload.readUInt32BE(offset);
     offset += 4;
   }
+
+  // Total travel time (4 bytes) - JC261/JC400 only, ignored for now
+  // offset += 4 if present (no action needed)
 
   // Apply hemisphere corrections
   let latitude = latRaw / 1800000;

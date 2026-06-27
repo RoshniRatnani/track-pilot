@@ -12,6 +12,14 @@ module.exports = {
     port: parseInt(process.env.TCP_PORT, 10) || 5000,
   },
 
+  tcpTeltonika: {
+    port: parseInt(process.env.TCP_TELTONIKA_PORT, 10) || 5001,
+  },
+
+  tcpJT808: {
+    port: parseInt(process.env.TCP_JT808_PORT, 10) || 5013,
+  },
+
   db: {
     host: process.env.DB_HOST || 'localhost',
     port: parseInt(process.env.DB_PORT, 10) || 5432,

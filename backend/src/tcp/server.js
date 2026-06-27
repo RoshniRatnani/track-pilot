@@ -114,13 +114,18 @@ async function handleLogin(socket, socketId, session, frame, packet) {
   sessionManager.identifySession(socketId, imei, modelCode);
 
   try {
-    await deviceService.upsertDevice(imei, {
+    const device = await deviceService.upsertDevice(imei, {
       online: true,
       lastSeen: new Date(),
       modelCode,
       status: 'unknown',
     });
-    emit('device-online', { imei, timestamp: new Date() });
+    if (device.approved) {
+      emit('device-online', { imei, timestamp: new Date() });
+    } else {
+      emit('device-pending', { imei, timestamp: new Date(), modelCode: device.model_code });
+      logger.info(`Device ${imei} is pending approval — not shown on dashboard`);
+    }
   } catch (err) {
     logger.error(`DB error on login for ${imei}: ${err.message}`);
   }
@@ -146,7 +151,9 @@ async function handleHeartbeat(socket, socketId, session, frame, packet) {
         online: true,
         lastSeen: new Date(),
         accOn,
-        status: accOn === false ? 'parked' : accOn === true ? 'idle' : undefined,
+        // Only force-park on ACC=OFF. When ACC=ON, preserve the GPS-derived status
+        // (moving/idle) — overwriting it with 'idle' here would clobber the real state.
+        status: accOn === false ? 'parked' : undefined,
       });
 
       emit('device-acc', { imei, accOn, timestamp: new Date().toISOString() });
@@ -246,6 +253,7 @@ function startTCPServer() {
   server.listen(port, () => {
     logger.info(`TCP server listening on port ${port}`);
   });
+
   return server;
 }
 

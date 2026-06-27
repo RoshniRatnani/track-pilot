@@ -5,6 +5,7 @@ import type { Device, GPSUpdate } from '../types';
 
 export function useDevices() {
   const [devices, setDevices] = useState<Record<string, Device>>({});
+  const [pendingDevices, setPendingDevices] = useState<Device[]>([]);
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -16,14 +17,26 @@ export function useDevices() {
     });
   }, []);
 
+  const refreshPending = useCallback(() => {
+    api.getPendingDevices().then(setPendingDevices).catch(console.error);
+  }, []);
+
+  const approveDevice = useCallback(async (imei: string) => {
+    const approved = await api.approveDevice(imei);
+    // Move from pending to approved list
+    setPendingDevices(prev => prev.filter(d => d.imei !== imei));
+    setDevices(prev => ({ ...prev, [imei]: { ...approved, online: prev[imei]?.online ?? approved.online } }));
+  }, []);
+
   useEffect(() => {
     const socket = getSocket();
 
-    api.getDevices()
-      .then(list => {
+    Promise.all([api.getDevices(), api.getPendingDevices()])
+      .then(([list, pending]) => {
         const map: Record<string, Device> = {};
         list.forEach(d => { map[d.imei] = d; });
         setDevices(map);
+        setPendingDevices(pending);
       })
       .catch(console.error)
       .finally(() => setLoading(false));
@@ -31,10 +44,11 @@ export function useDevices() {
     socket.on('connect', () => setConnected(true));
     socket.on('disconnect', () => setConnected(false));
 
-    socket.on('initial-state', ({ devices: list }: { devices: Device[] }) => {
+    socket.on('initial-state', ({ devices: list, pendingDevices: pending = [] }: { devices: Device[]; pendingDevices?: Device[] }) => {
       const map: Record<string, Device> = {};
       list.forEach(d => { map[d.imei] = d; });
       setDevices(map);
+      setPendingDevices(pending);
       setLoading(false);
     });
 
@@ -42,7 +56,6 @@ export function useDevices() {
       setDevices(prev => {
         const existing = prev[update.imei];
         if (!existing) return prev;
-        // Only overwrite fields that are actually present in the update
         const patch: Partial<Device> = {
           status: update.status ?? existing.status,
           last_seen: (update.timestamp as string | null) ?? existing.last_seen,
@@ -59,7 +72,6 @@ export function useDevices() {
     });
 
     socket.on('device-acc', ({ imei, accOn, timestamp }: { imei: string; accOn: boolean; timestamp?: string }) => {
-      // Never set status to undefined — only force parked when engine turns OFF
       const patch: Partial<Device> & { imei: string } = { imei, acc_on: accOn };
       if (!accOn) patch.status = 'parked';
       if (timestamp) patch.last_seen = timestamp;
@@ -78,6 +90,11 @@ export function useDevices() {
       updateDevice({ imei, online: false, status: 'unknown' });
     });
 
+    // A new/unapproved device connected — refresh the pending list
+    socket.on('device-pending', () => {
+      api.getPendingDevices().then(setPendingDevices).catch(console.error);
+    });
+
     return () => {
       socket.off('connect');
       socket.off('disconnect');
@@ -87,12 +104,15 @@ export function useDevices() {
       socket.off('device-offline');
       socket.off('device-acc');
       socket.off('engine-event');
+      socket.off('device-pending');
     };
-  }, [updateDevice]);
+  }, [updateDevice, refreshPending]);
 
   return {
     devices: Object.values(devices),
+    pendingDevices,
     connected,
     loading,
+    approveDevice,
   };
 }

@@ -1,6 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Device, VehicleStatus } from '../types';
 
+interface ModelInfo {
+  name: string;
+  protocol: string;
+  gen: '2G' | '4G' | '?';
+  genColor: string;
+}
+
+function resolveModel(code: number | null, imei: string): ModelInfo {
+  // Teltonika FMB120 — identified by model_code or by IMEI TAC 35061207
+  if (code === 0xFB12 || imei.startsWith('350612')) {
+    return { name: 'FMB120', protocol: 'Teltonika Codec 8', gen: '4G', genColor: '#0891b2' };
+  }
+  switch (code) {
+    case 0x3710: return { name: 'JC371', protocol: 'JT/T 808',         gen: '4G', genColor: '#0891b2' };
+    case 0x1810: return { name: 'JC181', protocol: 'JT/T 808',         gen: '4G', genColor: '#0891b2' };
+    case 0x1820: return { name: 'JC182', protocol: 'JT/T 808',         gen: '4G', genColor: '#0891b2' };
+    case 0x4500: return { name: 'JC450', protocol: 'JT/T 808',         gen: '4G', genColor: '#0891b2' };
+    case 0x4510: return { name: 'JC451', protocol: 'JT/T 808',         gen: '4G', genColor: '#0891b2' };
+    case 0x5004: return { name: 'JC261', protocol: 'Jimi IoT V1.2.8', gen: '4G', genColor: '#2563eb' };
+    case 0x8066: return { name: 'GT06N', protocol: 'Concox V5',       gen: '2G', genColor: '#7c3aed' };
+    case 0x808D: return { name: 'GT06E', protocol: 'Concox V5',       gen: '2G', genColor: '#7c3aed' };
+    default: return {
+      name: code != null ? `0x${code.toString(16).toUpperCase().padStart(4, '0')}` : 'Unknown',
+      protocol: 'Concox V5',
+      gen: '?',
+      genColor: '#6b7280',
+    };
+  }
+}
+
 interface Props {
   device: Device;
   selected: boolean;
@@ -49,6 +79,7 @@ function useTick(ms = 2000) {
 
 export function DeviceCard({ device, selected, onClick }: Props) {
   const cfg = STATUS_CONFIG[device.status] || STATUS_CONFIG.unknown;
+  const model = resolveModel(device.model_code, device.imei);
   const prevStatusRef = useRef(device.status);
   const [flashing, setFlashing] = useState(false);
   const now = useTick(2000);
@@ -113,6 +144,43 @@ export function DeviceCard({ device, selected, onClick }: Props) {
               transition: 'background 0.3s ease',
             }} title={device.online ? 'Online' : 'Offline'} />
           </div>
+        </div>
+
+        {/* Model + Protocol row */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '10px', flexWrap: 'wrap' }}>
+          {/* Model name */}
+          <span style={{
+            display: 'inline-flex', alignItems: 'center', gap: '4px',
+            padding: '2px 8px', borderRadius: '5px',
+            background: '#f1f5f9', border: '1px solid #e2e8f0',
+            fontSize: '11px', fontWeight: 700, color: '#1e293b',
+          }}>
+            <svg width="10" height="10" viewBox="0 0 16 16" fill="none" style={{ flexShrink: 0 }}>
+              <rect x="1" y="3" width="14" height="10" rx="2" stroke="#64748b" strokeWidth="1.5"/>
+              <circle cx="5" cy="8" r="1.5" fill="#64748b"/>
+              <line x1="8" y1="6" x2="13" y2="6" stroke="#64748b" strokeWidth="1.2" strokeLinecap="round"/>
+              <line x1="8" y1="8" x2="13" y2="8" stroke="#64748b" strokeWidth="1.2" strokeLinecap="round"/>
+              <line x1="8" y1="10" x2="11" y2="10" stroke="#64748b" strokeWidth="1.2" strokeLinecap="round"/>
+            </svg>
+            {model.name}
+          </span>
+          {/* Protocol */}
+          <span style={{
+            padding: '2px 8px', borderRadius: '5px',
+            background: '#f8fafc', border: '1px solid #e2e8f0',
+            fontSize: '11px', fontWeight: 500, color: '#475569', fontFamily: 'monospace',
+          }}>
+            {model.protocol}
+          </span>
+          {/* Generation badge */}
+          <span style={{
+            padding: '2px 7px', borderRadius: '5px',
+            background: model.genColor + '18',
+            border: `1px solid ${model.genColor}44`,
+            fontSize: '11px', fontWeight: 700, color: model.genColor,
+          }}>
+            {model.gen}
+          </span>
         </div>
 
         {/* Engine status */}

@@ -93,8 +93,21 @@ async function getDevice(imei) {
 }
 
 async function getAllDevices() {
-  const res = await db.query('SELECT * FROM devices ORDER BY last_seen DESC NULLS LAST');
+  const res = await db.query('SELECT * FROM devices WHERE approved = true ORDER BY last_seen DESC NULLS LAST');
   return res.rows;
+}
+
+async function getPendingDevices() {
+  const res = await db.query('SELECT * FROM devices WHERE approved = false ORDER BY created_at DESC');
+  return res.rows;
+}
+
+async function approveDevice(imei) {
+  const res = await db.query(
+    `UPDATE devices SET approved = true, updated_at = NOW() WHERE imei = $1 RETURNING *`,
+    [imei]
+  );
+  return res.rows[0] || null;
 }
 
 async function logGPS(imei, data) {
@@ -143,6 +156,8 @@ module.exports = {
   setDeviceOnline,
   getDevice,
   getAllDevices,
+  getPendingDevices,
+  approveDevice,
   logGPS,
   logPacket,
   getDeviceHistory,

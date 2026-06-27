@@ -15,10 +15,13 @@ function initSocketIO(httpServer) {
   io.on('connection', async (socket) => {
     logger.info(`Dashboard client connected: ${socket.id}`);
 
-    // Send current state of all devices on connect
+    // Send current state of all approved + pending devices on connect
     try {
-      const devices = await deviceService.getAllDevices();
-      socket.emit('initial-state', { devices });
+      const [devices, pendingDevices] = await Promise.all([
+        deviceService.getAllDevices(),
+        deviceService.getPendingDevices(),
+      ]);
+      socket.emit('initial-state', { devices, pendingDevices });
     } catch (err) {
       logger.error(`Failed to send initial state: ${err.message}`);
     }

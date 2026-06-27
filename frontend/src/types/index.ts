@@ -4,6 +4,7 @@ export interface Device {
   id: number;
   imei: string;
   online: boolean;
+  approved: boolean;
   last_seen: string | null;
   latitude: number | null;
   longitude: number | null;
